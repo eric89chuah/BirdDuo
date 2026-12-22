@@ -1,0 +1,183 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bird Duo · Arcade</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;color:#edf8f6;background:radial-gradient(ellipse at 25% 20%,#234658 0,#122837 40%,#0c1927 85%);font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+main{min-height:100dvh;display:flex;align-items:center;justify-content:center;gap:clamp(30px,7vw,110px);padding:24px}
+.info{width:310px}.tag{color:#75e9b8;letter-spacing:2.4px;font-size:11px;font-weight:800;display:flex;align-items:center;gap:9px}.tag i{width:8px;height:8px;border-radius:50%;background:#75e9b8;box-shadow:0 0 14px #75e9b888}
+h1{font-size:clamp(46px,6vw,78px);line-height:.98;letter-spacing:-4px;margin:18px 0 14px}p{color:#b5d1d9;line-height:1.6;margin:0 0 22px}.rule{height:1px;background:#45606d;margin:25px 0}
+.tip{display:flex;align-items:center;gap:12px;margin:15px 0;color:#c6dce2;font-size:14px}.tip b{width:34px;height:34px;border:1px solid #496574;border-radius:10px;display:grid;place-items:center;color:#8ff2c8;background:#1c3947;font-size:18px}
+button{font:inherit;cursor:pointer;color:#dceeea;background:#1b3544;border:1px solid #466373;border-radius:10px;padding:9px 13px}button:focus-visible,canvas:focus-visible{outline:3px solid #7ef3ba;outline-offset:3px}
+.buttons{display:flex;gap:8px;flex-wrap:wrap}.frame{padding:7px;border-radius:26px;background:#243f50;box-shadow:0 24px 65px #0006,0 0 0 1px #49697b;line-height:0}
+canvas{display:block;width:min(42vw,calc((100dvh - 62px)*.6),440px);height:auto;aspect-ratio:3/5;border-radius:19px;touch-action:none;cursor:pointer}
+.hint{font-size:12px;color:#8eabb6;margin-top:15px}.mobile-title{display:none}
+dialog{width:min(410px,92vw);border:1px solid #57e0ac;border-radius:20px;background:#24465a;color:#fff4d9;padding:22px;line-height:1.4;box-shadow:0 24px 65px #0007}
+dialog::backdrop{background:#102536bb}dialog h2{margin:0 0 8px}dialog p{font-size:14px;margin:0 0 12px;color:#c2dce1}
+dialog label{display:block;font-size:13px;margin:9px 0 4px}dialog input{width:100%;padding:10px;border-radius:9px;border:1px solid #668896;background:#173447;color:#fff4d9;font:inherit}
+dialog .buttons{margin-top:14px}dialog button{background:#315b6d}dialog button:first-child{background:#57e0ac;color:#19334a;font-weight:700}
+#roomCode{font-size:25px;letter-spacing:3px;color:#75e9b8;font-weight:800}#multiMsg{min-height:22px;margin-top:12px;font-size:13px}
+[hidden]{display:none!important}
+@media(max-width:700px){main{display:flex;flex-direction:column;gap:12px;padding:10px 10px 20px;justify-content:flex-start}.info{width:min(100%,440px);order:2}.info h1,.info p,.rule,.tip,.tag{display:none}.mobile-title{display:block;font-size:15px;margin:0 0 9px;font-weight:700}.frame{padding:4px;border-radius:20px}canvas{width:min(calc(100vw - 28px),calc((100dvh - 80px)*.6));border-radius:16px}.hint{margin-top:8px}}
+</style></head><body><main>
+<section class="info"><div class="tag"><i></i> ARCADE FLIGHT</div><h1>Bird Duo</h1>
+<p>Guide a little golden bird through a world of mint-green pipes. Every gap is a point.</p>
+<div class="rule"></div><div class="tip"><b>↑</b><span>Tap, click or press Space to flap.</span></div>
+<div class="tip"><b>◇</b><span>Pass through the gaps to score.</span></div>
+<div class="tip"><b>Ⅱ</b><span>Pause with P or the top-right button.</span></div>
+<div class="rule"></div><div class="mobile-title">Bird Duo controls</div>
+<div class="buttons"><button id="sound">Sound on</button><button id="pause">Pause</button><button id="reset">Restart</button><button id="multi">Multiplayer</button></div>
+<div class="hint">High scores are saved on this device.</div></section>
+<div class="frame"><canvas id="game" width="480" height="800" tabindex="0" aria-label="Bird Duo game. Press space or tap to flap."></canvas></div>
+</main>
+<dialog id="lobby"><h2>Flight lobby</h2><p>Fly through the same pipes with up to four pilots.</p>
+<div id="roomForm"><label for="pilot">Pilot name</label><input id="pilot" maxlength="16" value="Pilot">
+<label for="joinCode">Friend's room code</label><input id="joinCode" maxlength="5" placeholder="5-character code" style="text-transform:uppercase">
+<div class="buttons"><button id="createRoom">Create room</button><button id="joinRoom">Join room</button></div></div>
+<div id="roomInfo" hidden><p>Share this code with your friend</p><div id="roomCode"></div><p id="roster"></p>
+<div class="buttons"><button id="startRoom">Start flight</button><button id="leaveRoom">Leave room</button></div></div>
+<div id="multiMsg" role="status"></div><div class="buttons"><button id="closeLobby">Back to game</button></div></dialog>
+<script>
+(()=>{
+const c=document.getElementById('game'),g=c.getContext('2d'),W=480,F=708,X=125,R=17;
+const ink='#19334a',cream='#fff4d9',mint='#57e0ac';
+let state='ready',paused=false,score=0,best=0,sound=true,y=330,v=0,travel=0,t=0,dead=0,pipes=[],sparks=[],audio,net=null;
+try{best=Number(localStorage.getItem('skyPipBest'))||0;sound=localStorage.getItem('skyPipSound')!=='off';}catch{}
+function save(){try{localStorage.setItem('skyPipBest',best);localStorage.setItem('skyPipSound',sound?'on':'off');}catch{}}
+function tone(a,b,d){if(!sound)return;try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();
+const o=audio.createOscillator(),gain=audio.createGain(),n=audio.currentTime;o.type='sine';o.frequency.setValueAtTime(a,n);o.frequency.exponentialRampToValueAtTime(b,n+d);
+gain.gain.setValueAtTime(.001,n);gain.gain.exponentialRampToValueAtTime(.15,n+.008);gain.gain.exponentialRampToValueAtTime(.001,n+d);
+o.connect(gain);gain.connect(audio.destination);o.start(n);o.stop(n+d);}catch{}}
+function start(){state='playing';paused=false;score=0;y=330;v=-345;travel=0;dead=0;pipes=[{x:480,center:350,scored:false}];sparks=[];flap();}
+function flap(){v=-345;tone(420,730,.10);for(let i=0;i<6;i++)sparks.push({x:X-17,y:y+(Math.random()-.5)*14,vx:-35-Math.random()*70,vy:(Math.random()-.5)*84,life:.18+Math.random()*.17});}
+function activate(){if(net){if(net.snap.phase==='running'&&mine()?.alive){net.seq++;net.v=-345;flap();}return;}
+if(paused){paused=false;}else if(state==='ready')start();else if(state==='playing')flap();else if(dead>.65)start();updateButtons();}
+function finish(){if(state!=='playing')return;state='over';dead=0;v=-120;tone(230,75,.25);if(score>best){best=score;save();}updateButtons();}
+function updateButtons(){document.getElementById('sound').textContent='Sound '+(sound?'on':'off');document.getElementById('pause').textContent=paused?'Resume':'Pause';document.getElementById('pause').disabled=state!=='playing'||!!net;}
+function gap(){return net?190:Math.max(156,190-score*1.4);}
+function hit(rx,ry,rw,rh){const nx=Math.max(rx,Math.min(rx+rw,X)),ny=Math.max(ry,Math.min(ry+rh,y));return (X-nx)**2+(y-ny)**2<R*R;}
+function update(dt){if(net){t+=dt;net.age=Math.min(.25,net.age+dt);
+if(net.snap.phase==='running'){const p=mine();if(p?.alive){net.v=Math.min(520,net.v+1050*dt);net.y+=net.v*dt;
+const age=Math.min(.28,net.age+.04),target=p.y+p.v*age+525*age*age;
+net.y=Math.abs(target-net.y)>65?target:net.y+(target-net.y)*Math.min(1,dt*9);}
+y=net.y;v=net.v;score=p?.score||0;travel=net.snap.distance+165*net.age;
+pipes=net.snap.pipes.map(p=>({x:p.x-165*net.age,center:p.center}));}
+sparks=sparks.filter(s=>(s.life-=dt)>0);for(const s of sparks){s.x+=s.vx*dt;s.y+=s.vy*dt;}return;}
+if(paused)return;t+=dt;
+if(state==='over'){dead+=dt;y=Math.min(F-R,y+v*dt);v=Math.min(520,v+1050*dt);}
+if(state==='playing'){
+const dx=Math.min(218,162+score*2)*dt;travel+=dx;v=Math.min(520,v+1050*dt);y+=v*dt;
+for(const p of pipes){p.x-=dx;if(!p.scored&&p.x+68<X-R){p.scored=true;score++;tone(680,1080,.18);}
+const top=p.center-gap()/2,bot=p.center+gap()/2;
+if(hit(p.x-4,0,76,top)||hit(p.x-4,bot,76,F-bot)){finish();break;}}
+if(y<R||y+R>=F){y=Math.max(R,Math.min(F-R,y));finish();}
+if(state==='playing'){if(!pipes.length||pipes[pipes.length-1].x<W-258+30){const x=pipes.length?pipes[pipes.length-1].x+258:W;pipes.push({x,center:255+Math.random()*210,scored:false});}
+while(pipes.length&&pipes[0].x< -78)pipes.shift();}
+}
+sparks=sparks.filter(s=>(s.life-=dt)>0);for(const s of sparks){s.x+=s.vx*dt;s.y+=s.vy*dt;}}
+function rect(x,y,w,h,col){g.fillStyle=col;g.fillRect(x,y,w,h);}
+function round(x,y,w,h,r,col){g.fillStyle=col;g.beginPath();g.roundRect(x,y,w,h,r);g.fill();}
+function ellipse(x,y,rx,ry,col){g.fillStyle=col;g.beginPath();g.ellipse(x,y,rx,ry,0,0,Math.PI*2);g.fill();}
+function label(s,x,y,size,col,align='center',weight=700){g.font=weight+' '+size+'px system-ui, sans-serif';g.fillStyle=col;g.textAlign=align;g.textBaseline='alphabetic';g.fillText(s,x,y);}
+function cloud(x,y,s){g.save();g.translate(x,y);g.scale(s,s);const col='#fffef0ab';ellipse(0,0,54,13,col);ellipse(-23,-8,21,17,col);ellipse(4,-14,27,24,col);ellipse(29,-5,19,15,col);g.restore();}
+function scenery(){const grad=g.createLinearGradient(0,0,0,720);grad.addColorStop(0,'#5bc3e1');grad.addColorStop(.55,'#a6e5e2');grad.addColorStop(1,'#ffe1a7');rect(0,0,W,720,grad);
+ellipse(377,151,46,46,'#ffe4a0');ellipse(377,151,35,35,'#fff1be');
+for(let i=0;i<5;i++){let x=((i*153-travel*.12-t*2)%760+760)%760-110;cloud(x,117+(i*73)%175,.65+(i%3)*.18);}
+for(let l=0;l<2;l++){g.beginPath();g.moveTo(0,F);for(let x=0;x<=488;x+=8){const xx=x+travel*(.16+l*.12);
+g.lineTo(x,485+l*46+Math.sin(xx/(55-l*12))*(22+l*9)+Math.sin(xx/29)*8);}g.lineTo(W,F);g.closePath();g.fillStyle=l?'#62b4a3':'#8ecbb5';g.fill();}
+const off=travel*.35%42;for(let i=0;i<14;i++){let x=i*42-off,h=15+(i*17)%35;round(x,585-h,27,h+25,5,'#68aa9e');rect(x+6,592-h,4,8,'#a0d1b2');rect(x+15,592-h,4,8,'#a0d1b2');}
+rect(0,604,W,104,'#72bfa3');for(let i=0;i<8;i++){let x=((i*83-travel*.5)%664+664)%664-70;ellipse(x,640+i%3*16,20,4,'#8bceb0');}}
+function pipe(x,center,gap){let top=center-gap/2,bot=center+gap/2;
+function section(y,h){rect(x,y,68,h,'#236450');rect(x+3,y,62,h,'#36b88a');rect(x+8,y,8,h,'#74e0aa');rect(x+55,y,7,h,'#25966e');
+for(let s=y+36;s<y+h-8;s+=54)rect(x+20,s,33,2,'#299e76');}
+section(-18,top+18);section(bot,F-bot);
+for(const cy of [top-23,bot]){round(x-5,cy,78,23,6,'#236450');round(x-2,cy+3,72,17,4,'#4acd95');round(x+2,cy+5,64,4,2,'#9aefbc');}}
+function bird(atY=null,atX=X,tint='#ffc857',speed=v){g.save();const yy=atY??(state==='ready'?330+Math.sin(t*3)*8:y),ang=state==='ready'&&!net?Math.sin(t*3)*.08:Math.max(-.38,Math.min(.95,speed/700));
+g.translate(atX,yy);g.rotate(ang);
+ellipse(-19,0,11,9,'#a65445');ellipse(-20,-1,8,6,'#f49a47');ellipse(0,0,24,20,'#703e45');ellipse(-1,-1,21,17,tint);ellipse(-4,-9,11,5,'#ffe291');
+const wy=3+Math.sin(t*24)*3;ellipse(-9,wy,13,9,'#a85b42');ellipse(-10,wy-1,11,7,'#f69b42');
+ellipse(11,-7,10,11,'#703e45');ellipse(11,-8,8,9,'#fff9e9');ellipse(14,-8,4,6,ink);ellipse(15,-11,1.7,2,'white');
+round(14,1,17,9,4,'#703e45');round(15,2,14,5,3,'#fa795e');g.restore();}
+function ground(){rect(0,F,W,92,'#315e55');rect(0,F,W,7,'#326e55');rect(0,F+3,W,9,'#82dc88');rect(0,F+12,W,7,'#56af71');rect(0,F+19,W,81,'#e5a65f');
+for(let i=0;i<18;i++){let x=i*32-travel%32;g.beginPath();g.moveTo(x,F+20);g.lineTo(x+14,F+20);g.lineTo(x-4,F+37);g.lineTo(x-18,F+37);g.closePath();g.fillStyle='#f5c57d';g.fill();}rect(0,F+37,W,3,'#c6874f');}
+function panel(title,sub,button,yy){round(48,yy+5,384,162,24,'#18344844');round(48,yy,384,162,24,'#24465a');
+label(title,240,yy+37,28,cream);label(sub,240,yy+65,15,'#b8dce0', 'center',500);
+round(92,yy+83,296,55,15,'#32ad83');round(92,yy+80,296,53,15,mint);label(button,240,yy+115,21,ink);}
+function hud(){round(16,20,136,48,14,'#24465a');label('BEST',28,37,12,'#9dd5d9','left');label(best,28,59,21,cream,'left');
+round(360,20,48,48,14,'#24465a');label(sound?'♫':'×',384,52,25,cream);
+if(state==='playing'){round(416,20,48,48,14,'#24465a');if(net)label('×',440,53,28,cream);else if(paused)label('▶',440,52,20,cream);else{round(432,34,5,20,2,cream);round(443,34,5,20,2,cream);}label(score,240,56,40,ink);}}
+function draw(){scenery();if(state==='ready')pipe(394,343,200);else for(const p of pipes)pipe(p.x,p.center,gap());
+for(const s of sparks)ellipse(s.x,s.y,Math.max(1,s.life*12),Math.max(1,s.life*12),'#fff0a2');
+if(net&&net.snap.phase==='running'){const me=mine();for(const p of net.snap.players){if(!p.alive||p.id===net.id)continue;
+const age=Math.min(.25,net.age+.04),ry=p.y+p.v*age+525*age*age,rx=X+(p.slot-(me?.slot||0))*12;
+bird(ry,rx,p.color,p.v);label(p.name,rx,ry-34,12,ink);}
+if(me?.alive)bird(y,X,me.color,v);}
+else if(!net||net.snap.phase==='countdown')bird(net?330:null);
+ground();hud();if(net?.snap.phase==='countdown'){panel('Get ready','Shared flight starts shortly.',String(Math.ceil(net.snap.countdown)),273);}
+else if(net?.snap.phase==='running'&&!mine()?.alive){panel('Flight over','Watching your friends fly.','SPECTATING',273);}
+else if(state==='ready'){label('BIRD DUO',240,151,49,ink,'center',850);label('A LITTLE SKY ARCADE',240,184,14,ink,'center',750);
+panel('Ready to fly?','Tap anywhere to flap through the gaps.','TAP TO START',493);
+round(120,661,240,40,13,'#24465a');label(net?'ROOM LOBBY':'MULTIPLAYER',240,687,17,cream);}
+else if(state==='over')panel('Flight over','Score  '+score+'     •     Best  '+best,'FLY AGAIN',273);
+else if(paused)panel('Paused','Your flight is on hold.','TAP TO RESUME',273);}
+const el=id=>document.getElementById(id),dialog=el('lobby');
+function mine(){return net?.snap.players.find(p=>p.id===net.id);}
+function lobby(show=true){el('roomForm').hidden=!!net;el('roomInfo').hidden=!net;
+el('closeLobby').textContent=net?'Back to game':'Close';
+el('closeLobby').hidden=!!net&&['lobby','finished'].includes(net.snap?.phase);
+if(show&&!dialog.open)dialog.showModal();}
+function applyRoom(s){const previous=net.snap?.phase;net.snap=s;net.age=0;net.host=s.host;
+const p=mine();
+if(s.phase==='running'){
+if(previous!=='running'){net.y=p?.y??330;net.v=p?.v??0;}
+else if((p?.seq??0)>=net.seq)net.v=(p?.v??0)+42;
+state='playing';paused=false;score=p?.score??0;
+}else if(s.phase==='countdown'){state='playing';pipes=[];y=330;v=0;}
+else if(s.phase==='lobby'){state='ready';pipes=[];travel=0;if(previous==='finished')net.seq=0;}
+else state='playing';
+if(p&&(!p.alive||s.phase==='finished')&&p.score>best){best=p.score;save();}
+el('roomCode').textContent=s.code;el('roster').textContent='Pilots ('+s.players.length+'/4): '+s.players.map(p=>p.name+(s.phase==='finished'?' · '+p.score+' pts':'')).join(', ');
+el('startRoom').textContent=s.phase==='finished'?'Return to lobby':'Start flight';
+el('startRoom').disabled=!s.host||(s.phase==='lobby'&&s.players.length<2)||s.phase==='running'||s.phase==='countdown';
+el('multiMsg').textContent=s.phase==='finished'?((s.players.find(p=>p.id===s.winner)?.name||'No pilot')+' won the round.'):
+  s.host?'You are the host. Start when everyone has joined.':'Waiting for the host.';
+if((s.phase==='lobby'||s.phase==='finished')&&previous!==s.phase)lobby();
+if((s.phase==='running'||s.phase==='countdown')&&dialog.open)dialog.close();
+updateButtons();}
+async function api(action,extra={}){const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},
+body:JSON.stringify({action,...extra})});const data=await res.json();if(!res.ok)throw new Error(data.error||'Room request failed.');return data;}
+async function enter(action){if(location.protocol==='file:'){el('multiMsg').textContent='Run the included server to use multiplayer.';return;}
+const name=el('pilot').value.trim()||'Pilot',code=el('joinCode').value.trim().toUpperCase();
+if(action==='join'&&!code){el('multiMsg').textContent='Enter a room code first.';return;}
+el('createRoom').disabled=el('joinRoom').disabled=true;
+try{const s=await api(action,{name,code});net={id:s.id,seq:0,age:0,y:330,v:0,actions:[],snap:null};applyRoom(s);poll(net);}
+catch(e){el('multiMsg').textContent=e.message||'Could not connect.';}
+finally{el('createRoom').disabled=el('joinRoom').disabled=false;}}
+async function poll(current){let failures=0;
+while(net===current){const action=current.actions[0]||'sync';
+try{const s=await api(action,{code:current.snap.code,id:current.id,seq:current.seq});if(net!==current)return;
+failures=0;if(action!=='sync'&&current.actions[0]===action)current.actions.shift();
+if(action==='leave'){leaveLocal();return;}applyRoom(s);
+}catch(e){if(++failures>=3){leaveLocal();lobby();el('multiMsg').textContent='Room connection lost. Join again.';return;}}
+await new Promise(resolve=>setTimeout(resolve,85));}}
+function leaveLocal(){net=null;state='ready';paused=false;score=0;travel=0;y=330;v=0;pipes=[];sparks=[];
+if(dialog.open)dialog.close();lobby(false);updateButtons();}
+el('multi').onclick=()=>{lobby();if(location.protocol==='file:'&&!net)el('multiMsg').textContent='Run the included server to use multiplayer.';};
+el('createRoom').onclick=()=>enter('create');el('joinRoom').onclick=()=>enter('join');
+el('startRoom').onclick=()=>{if(net)net.actions.push(net.snap.phase==='finished'?'reset':'start');};
+el('leaveRoom').onclick=()=>{if(net)net.actions.push('leave');};
+el('closeLobby').onclick=()=>dialog.close();
+dialog.addEventListener?.('cancel',e=>{if(net&&['lobby','finished'].includes(net.snap.phase))e.preventDefault();});
+let last=0;function frame(ms){const dt=last?Math.min(.04,(ms-last)/1000):0;last=ms;update(dt);draw();requestAnimationFrame(frame);}requestAnimationFrame(frame);
+c.addEventListener('pointerdown',e=>{e.preventDefault();const b=c.getBoundingClientRect(),x=(e.clientX-b.left)*480/b.width,yy=(e.clientY-b.top)*800/b.height;
+if(state==='ready'&&yy>=659&&yy<=704&&x>=100&&x<=380){el('multi').onclick();}
+else if(yy>=20&&yy<=68&&x>=360&&x<=408){sound=!sound;save();updateButtons();}
+else if(yy>=20&&yy<=68&&x>=416&&state==='playing'){if(net)lobby();else{paused=!paused;updateButtons();}}
+else activate();});
+document.addEventListener('keydown',e=>{if(e.repeat||dialog.open)return;if(e.code==='Space'){e.preventDefault();activate();}
+else if((e.code==='KeyP'||e.code==='Escape')&&state==='playing'&&!net){paused=!paused;updateButtons();}});
+document.getElementById('sound').onclick=()=>{sound=!sound;save();updateButtons();};
+document.getElementById('pause').onclick=()=>{if(state==='playing'&&!net){paused=!paused;updateButtons();}};
+document.getElementById('reset').onclick=()=>{if(net){lobby();return;}state='ready';paused=false;score=0;y=330;v=0;travel=0;pipes=[];sparks=[];updateButtons();};
+updateButtons();
+})();
+</script></body></html>
