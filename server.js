@@ -3,6 +3,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomInt, randomUUID } = require('node:crypto');
+const { createStreams } = require('./live_stream');
 const rooms = new Map();
 const COLORS = ['#ffc857', '#ff826d', '#76b8ff', '#b6a0ff'];
 const SPEED = 165, GRAVITY = 1050, FLAP = -345, FLOOR = 708, X = 125, R = 17;
@@ -76,6 +77,7 @@ function remove(room, id) {
   if ((room.phase === 'running' || room.phase === 'countdown') && room.players.size < 2) finish(room);
 }
 function handle(b) {
+  if (b.action === 'ping') return [200, {pong: true}];
   if (b.action === 'create') {
     const room = {code: code(), players: new Map()};
     const p = player(b.name, 0);
@@ -105,7 +107,11 @@ function handle(b) {
   return [200, snapshot(room, p)];
 }
 function createServer() {
-  return http.createServer((req, res) => {
+  const streams = createStreams(rooms, snapshot);
+  const server = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url.split('?')[0] === '/events') {
+      streams.open(req, res); return;
+    }
     if (req.method === 'GET' && (req.url === '/' || req.url === '/preview.html')) {
       fs.readFile(path.join(__dirname, 'preview.html'), (err, data) => {
         if (err) { res.writeHead(500); return res.end('Preview unavailable'); }
@@ -124,17 +130,26 @@ function createServer() {
       } catch { res.writeHead(400); res.end(JSON.stringify({error: 'Invalid request.'})); }
     });
   });
+  server.publishRooms = streams.publish;
+  return server;
 }
 function run() {
+  const server = createServer();
   let previous = performance.now();
+  let accumulator = 0, broadcast = 0;
   setInterval(() => {
-    const now = performance.now(), dt = Math.min(0.05, (now - previous) / 1000); previous = now;
-    for (const room of rooms.values()) {
-      for (const p of [...room.players.values()]) if (Date.now() - p.seen > 20000) remove(room, p.id);
-      step(room, dt);
+    const now = performance.now(), elapsed = Math.min(0.1, (now - previous) / 1000); previous = now;
+    accumulator += elapsed; broadcast += elapsed;
+    while (accumulator >= 1 / 60) {
+      for (const room of rooms.values()) {
+        for (const p of [...room.players.values()]) if (Date.now() - p.seen > 20000) remove(room, p.id);
+        step(room, 1 / 60);
+      }
+      accumulator -= 1 / 60;
     }
-  }, 20);
-  createServer().listen(Number(process.env.PORT || 8080), '0.0.0.0', () => console.log('Bird Duo room server ready.'));
+    if (broadcast >= 0.05) { broadcast %= 0.05; server.publishRooms(); }
+  }, 8);
+  server.listen(Number(process.env.PORT || 8080), '0.0.0.0', () => console.log('Bird Duo room server ready.'));
 }
 if (require.main === module) run();
 module.exports = {createServer, handle, step, rooms};

@@ -1,11 +1,11 @@
 {
   "name": "bird-duo-room-server",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Bird Duo multiplayer room server and browser game",
   "scripts": {
     "start": "node server.js",
-    "test": "node server.test.js"
+    "test": "node server.test.js && node stream.test.js"
   },
   "engines": { "node": ">=18" }
 }

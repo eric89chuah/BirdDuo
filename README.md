@@ -1,18 +1,21 @@
-# Bird Duo Web Multiplayer
+# Bird Duo low-latency browser update
 
-## Try it on your computer
+This package updates the existing Bird Duo web service. It uses a live server update stream, immediate flap requests, local movement prediction and interpolation for other birds.
 
-1. Install Node.js 18 or newer from https://nodejs.org/.
-2. Extract this folder and open a terminal in it.
-3. Run `node server.js`.
-4. Open http://localhost:8080 in two browser tabs.
-5. In one tab choose Multiplayer, enter a name and create a room. In the second tab choose Multiplayer and join using the room code.
-6. The host selects Start flight. Click, tap or press Space to flap.
+## Update your Render deployment
 
-## Invite friends on other devices
+1. Extract this ZIP.
+2. Open your existing BirdDuo GitHub repository.
+3. Choose Add file, then Upload files.
+4. Upload every file in this folder to the repository root. Include the new live_stream.js file and replace the existing files when prompted.
+5. Commit the changes to the main branch.
+6. Wait for Render to show a successful live deploy. If automatic deployment is off, use Manual Deploy in Render.
+7. Refresh Bird Duo on both phones and create a new room.
 
-Deploy this folder to a Node.js hosting service that provides an HTTPS URL. Set the start command to `node server.js`. The service uses its PORT setting when available. Share the hosted URL and room code with your friends.
+The game name and service URL stay the same. The server still uses `node server.js` as its start command. No extra packages are required.
 
-The room server runs the shared flight simulation and keeps rooms in memory. Network delay can affect flap timing. The prototype supports two to four pilots per room.
+## Local test
 
-Run `node server.test.js` to check the room logic.
+Install Node.js 18 or newer, then run `node server.js` in this folder. Open http://localhost:8080 in two tabs. Run `npm test` for the room and stream checks.
+
+The on-screen ms indicator estimates round-trip time. If movement still feels delayed, note the value on each phone and whether it happens on Wi-Fi, mobile data or both. Internet delay and free-host wake-up time can still affect play.

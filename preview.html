@@ -49,18 +49,19 @@ gain.gain.setValueAtTime(.001,n);gain.gain.exponentialRampToValueAtTime(.15,n+.0
 o.connect(gain);gain.connect(audio.destination);o.start(n);o.stop(n+d);}catch{}}
 function start(){state='playing';paused=false;score=0;y=330;v=-345;travel=0;dead=0;pipes=[{x:480,center:350,scored:false}];sparks=[];flap();}
 function flap(){v=-345;tone(420,730,.10);for(let i=0;i<6;i++)sparks.push({x:X-17,y:y+(Math.random()-.5)*14,vx:-35-Math.random()*70,vy:(Math.random()-.5)*84,life:.18+Math.random()*.17});}
-function activate(){if(net){if(net.snap.phase==='running'&&mine()?.alive){net.seq++;net.v=-345;flap();}return;}
+function activate(){if(net){if(net.snap.phase==='running'&&mine()?.alive){net.seq++;net.v=-345;flap();sendRoom('sync');}return;}
 if(paused){paused=false;}else if(state==='ready')start();else if(state==='playing')flap();else if(dead>.65)start();updateButtons();}
 function finish(){if(state!=='playing')return;state='over';dead=0;v=-120;tone(230,75,.25);if(score>best){best=score;save();}updateButtons();}
 function updateButtons(){document.getElementById('sound').textContent='Sound '+(sound?'on':'off');document.getElementById('pause').textContent=paused?'Resume':'Pause';document.getElementById('pause').disabled=state!=='playing'||!!net;}
 function gap(){return net?190:Math.max(156,190-score*1.4);}
 function hit(rx,ry,rw,rh){const nx=Math.max(rx,Math.min(rx+rw,X)),ny=Math.max(ry,Math.min(ry+rh,y));return (X-nx)**2+(y-ny)**2<R*R;}
-function update(dt){if(net){t+=dt;net.age=Math.min(.25,net.age+dt);
+function update(dt){if(net){t+=dt;net.age=Math.min(.35,net.age+dt);
 if(net.snap.phase==='running'){const p=mine();if(p?.alive){net.v=Math.min(520,net.v+1050*dt);net.y+=net.v*dt;
-const age=Math.min(.28,net.age+.04),target=p.y+p.v*age+525*age*age;
-net.y=Math.abs(target-net.y)>65?target:net.y+(target-net.y)*Math.min(1,dt*9);}
-y=net.y;v=net.v;score=p?.score||0;travel=net.snap.distance+165*net.age;
-pipes=net.snap.pipes.map(p=>({x:p.x-165*net.age,center:p.center}));}
+const age=Math.min(.35,net.age+net.rtt/2),target=p.y+p.v*age+525*age*age;
+if(p.seq>=net.seq){net.y=Math.abs(target-net.y)>80?target:net.y+(target-net.y)*Math.min(1,dt*8);
+const targetV=Math.min(520,p.v+1050*age);net.v+=(targetV-net.v)*Math.min(1,dt*6);}}
+y=net.y;v=net.v;score=p?.score||0;const age=Math.min(.35,net.age+net.rtt/2);travel=net.snap.distance+165*age;
+pipes=net.snap.pipes.map(p=>({x:p.x-165*age,center:p.center}));}
 sparks=sparks.filter(s=>(s.life-=dt)>0);for(const s of sparks){s.x+=s.vx*dt;s.y+=s.vy*dt;}return;}
 if(paused)return;t+=dt;
 if(state==='over'){dead+=dt;y=Math.min(F-R,y+v*dt);v=Math.min(520,v+1050*dt);}
@@ -108,11 +109,12 @@ if(state==='playing'){round(416,20,48,48,14,'#24465a');if(net)label('×',440,53,
 function draw(){scenery();if(state==='ready')pipe(394,343,200);else for(const p of pipes)pipe(p.x,p.center,gap());
 for(const s of sparks)ellipse(s.x,s.y,Math.max(1,s.life*12),Math.max(1,s.life*12),'#fff0a2');
 if(net&&net.snap.phase==='running'){const me=mine();for(const p of net.snap.players){if(!p.alive||p.id===net.id)continue;
-const age=Math.min(.25,net.age+.04),ry=p.y+p.v*age+525*age*age,rx=X+(p.slot-(me?.slot||0))*12;
+const ry=remoteY(p),rx=X+(p.slot-(me?.slot||0))*12;
 bird(ry,rx,p.color,p.v);label(p.name,rx,ry-34,12,ink);}
 if(me?.alive)bird(y,X,me.color,v);}
 else if(!net||net.snap.phase==='countdown')bird(net?330:null);
-ground();hud();if(net?.snap.phase==='countdown'){panel('Get ready','Shared flight starts shortly.',String(Math.ceil(net.snap.countdown)),273);}
+ground();hud();if(net?.snap.phase==='running'){round(394,663,70,32,10,'#24465a');label(Math.round(net.rtt*1000)+' ms',429,685,14,cream);}
+if(net?.snap.phase==='countdown'){panel('Get ready','Shared flight starts shortly.',String(Math.ceil(net.snap.countdown)),273);}
 else if(net?.snap.phase==='running'&&!mine()?.alive){panel('Flight over','Watching your friends fly.','SPECTATING',273);}
 else if(state==='ready'){label('BIRD DUO',240,151,49,ink,'center',850);label('A LITTLE SKY ARCADE',240,184,14,ink,'center',750);
 panel('Ready to fly?','Tap anywhere to flap through the gaps.','TAP TO START',493);
@@ -127,11 +129,12 @@ el('closeLobby').hidden=!!net&&['lobby','finished'].includes(net.snap?.phase);
 if(show&&!dialog.open)dialog.showModal();}
 function applyRoom(s){const previous=net.snap?.phase;net.snap=s;net.age=0;net.host=s.host;
 const p=mine();
+net.received=performance.now();net.acked=p?.seq??0;
 if(s.phase==='running'){
 if(previous!=='running'){net.y=p?.y??330;net.v=p?.v??0;}
-else if((p?.seq??0)>=net.seq)net.v=(p?.v??0)+42;
+net.samples.push({at:net.received,players:s.players});if(net.samples.length>12)net.samples.shift();
 state='playing';paused=false;score=p?.score??0;
-}else if(s.phase==='countdown'){state='playing';pipes=[];y=330;v=0;}
+}else if(s.phase==='countdown'){state='playing';pipes=[];y=330;v=0;net.samples=[];}
 else if(s.phase==='lobby'){state='ready';pipes=[];travel=0;if(previous==='finished')net.seq=0;}
 else state='playing';
 if(p&&(!p.alive||s.phase==='finished')&&p.score>best){best=p.score;save();}
@@ -141,30 +144,55 @@ el('startRoom').disabled=!s.host||(s.phase==='lobby'&&s.players.length<2)||s.pha
 el('multiMsg').textContent=s.phase==='finished'?((s.players.find(p=>p.id===s.winner)?.name||'No pilot')+' won the round.'):
   s.host?'You are the host. Start when everyone has joined.':'Waiting for the host.';
 if((s.phase==='lobby'||s.phase==='finished')&&previous!==s.phase)lobby();
-if((s.phase==='running'||s.phase==='countdown')&&dialog.open)dialog.close();
+if(previous!==s.phase&&(s.phase==='running'||s.phase==='countdown')&&dialog.open)dialog.close();
 updateButtons();}
-async function api(action,extra={}){const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},
-body:JSON.stringify({action,...extra})});const data=await res.json();if(!res.ok)throw new Error(data.error||'Room request failed.');return data;}
+async function api(action,extra={}){const current=net,started=performance.now();
+const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},
+body:JSON.stringify({action,...extra})});const data=await res.json();
+if(current&&current===net){const rtt=Math.min(.8,(performance.now()-started)/1000);current.rtt=current.rtt*.7+rtt*.3;}
+if(!res.ok)throw new Error(data.error||'Room request failed.');return data;}
 async function enter(action){if(location.protocol==='file:'){el('multiMsg').textContent='Run the included server to use multiplayer.';return;}
 const name=el('pilot').value.trim()||'Pilot',code=el('joinCode').value.trim().toUpperCase();
 if(action==='join'&&!code){el('multiMsg').textContent='Enter a room code first.';return;}
 el('createRoom').disabled=el('joinRoom').disabled=true;
-try{const s=await api(action,{name,code});net={id:s.id,seq:0,age:0,y:330,v:0,actions:[],snap:null};applyRoom(s);poll(net);}
+try{const started=performance.now(),s=await api(action,{name,code});
+net={id:s.id,seq:0,acked:0,age:0,y:330,v:0,rtt:Math.min(.8,(performance.now()-started)/1000),samples:[],snap:null};
+applyRoom(s);openStream(net);}
 catch(e){el('multiMsg').textContent=e.message||'Could not connect.';}
 finally{el('createRoom').disabled=el('joinRoom').disabled=false;}}
-async function poll(current){let failures=0;
-while(net===current){const action=current.actions[0]||'sync';
-try{const s=await api(action,{code:current.snap.code,id:current.id,seq:current.seq});if(net!==current)return;
-failures=0;if(action!=='sync'&&current.actions[0]===action)current.actions.shift();
-if(action==='leave'){leaveLocal();return;}applyRoom(s);
-}catch(e){if(++failures>=3){leaveLocal();lobby();el('multiMsg').textContent='Room connection lost. Join again.';return;}}
-await new Promise(resolve=>setTimeout(resolve,85));}}
-function leaveLocal(){net=null;state='ready';paused=false;score=0;travel=0;y=330;v=0;pipes=[];sparks=[];
+function openStream(current){
+const url='/events?'+new URLSearchParams({code:current.snap.code,id:current.id});
+current.stream=new EventSource(url);
+current.stream.onmessage=e=>{if(net!==current)return;try{applyRoom(JSON.parse(e.data));}catch{}};
+current.watch=setInterval(()=>{
+if(net!==current)return;
+if(performance.now()-current.received>15000){leaveLocal();lobby();el('multiMsg').textContent='Room connection lost. Join again.';return;}
+api('ping').catch(()=>{});
+if(current.seq>current.acked&&current.snap.phase==='running')sendRoom('sync');
+},3000);
+}
+function remoteY(p){
+const samples=net.samples,at=performance.now()-100;
+if(!samples.length)return p.y;
+let a=samples[0],b=null;
+for(const s of samples){if(s.at>=at){b=s;break;}a=s;}
+const pa=a.players.find(x=>x.id===p.id)||p;
+if(!b||b.at===a.at){const dt=Math.max(0,Math.min(.08,(at-a.at)/1000));return pa.y+pa.v*dt+525*dt*dt;}
+const pb=b.players.find(x=>x.id===p.id)||pa,k=Math.max(0,Math.min(1,(at-a.at)/(b.at-a.at)));
+return pa.y+(pb.y-pa.y)*k;
+}
+async function sendRoom(action){
+const current=net;if(!current)return;
+try{await api(action,{code:current.snap.code,id:current.id,seq:current.seq});
+if(net===current&&action==='leave')leaveLocal();
+}catch(e){if(net===current&&action!=='sync')el('multiMsg').textContent=e.message||'Connection interrupted.';}
+}
+function leaveLocal(){if(net){net.stream?.close();clearInterval(net.watch);}net=null;state='ready';paused=false;score=0;travel=0;y=330;v=0;pipes=[];sparks=[];
 if(dialog.open)dialog.close();lobby(false);updateButtons();}
 el('multi').onclick=()=>{lobby();if(location.protocol==='file:'&&!net)el('multiMsg').textContent='Run the included server to use multiplayer.';};
 el('createRoom').onclick=()=>enter('create');el('joinRoom').onclick=()=>enter('join');
-el('startRoom').onclick=()=>{if(net)net.actions.push(net.snap.phase==='finished'?'reset':'start');};
-el('leaveRoom').onclick=()=>{if(net)net.actions.push('leave');};
+el('startRoom').onclick=()=>{if(net)sendRoom(net.snap.phase==='finished'?'reset':'start');};
+el('leaveRoom').onclick=()=>{if(net)sendRoom('leave');};
 el('closeLobby').onclick=()=>dialog.close();
 dialog.addEventListener?.('cancel',e=>{if(net&&['lobby','finished'].includes(net.snap.phase))e.preventDefault();});
 let last=0;function frame(ms){const dt=last?Math.min(.04,(ms-last)/1000):0;last=ms;update(dt);draw();requestAnimationFrame(frame);}requestAnimationFrame(frame);
