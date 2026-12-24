@@ -5,7 +5,13 @@ const path = require('node:path');
 const { randomInt, randomUUID } = require('node:crypto');
 const { createStreams } = require('./live_stream');
 const rooms = new Map();
-const COLORS = ['#ffc857', '#ff826d', '#76b8ff', '#b6a0ff'];
+const AVATARS = {
+  goldfinch:'#ffc857', bluejay:'#65aaff', robin:'#fa8066',
+  owl:'#ad91ed', parakeet:'#65d992', kingfisher:'#42c8cf',
+  toothless:'#46516a', charizard:'#ed8435', naruto:'#ed8435',
+  luffy:'#d84d42', goku:'#f39132', pikachu:'#ffda53'
+};
+const DEFAULT_AVATARS = ['goldfinch','bluejay','robin','owl'];
 const SPEED = 165, GRAVITY = 1050, FLAP = -345, FLOOR = 708, X = 125, R = 17;
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function code() {
@@ -13,9 +19,10 @@ function code() {
   do { s = Array.from({length: 5}, () => alphabet[randomInt(alphabet.length)]).join(''); } while (rooms.has(s));
   return s;
 }
-function player(name, slot) {
+function player(name, slot, requestedAvatar) {
+  const avatar = Object.hasOwn(AVATARS, requestedAvatar) ? requestedAvatar : DEFAULT_AVATARS[slot];
   return {id: randomUUID(), name: String(name || 'Pilot').trim().slice(0, 16) || 'Pilot',
-    slot, color: COLORS[slot], y: 330, v: 0, alive: true, score: 0, seq: 0, seen: Date.now()};
+    slot, avatar, color: AVATARS[avatar], y: 330, v: 0, alive: true, score: 0, seq: 0, seen: Date.now()};
 }
 function makePipe(x, first = false) {
   return {x, center: first ? 350 : 255 + Math.random() * 210, passed: false};
@@ -67,8 +74,8 @@ function snapshot(room, p) {
   return {code: room.code, id: p.id, host: room.host === p.id, phase: room.phase,
     countdown: Math.max(0, room.countdown), distance: room.distance, winner: room.winner,
     pipes: room.pipes.map(({x, center}) => ({x, center})),
-    players: [...room.players.values()].map(({id, name, slot, color, y, v, alive, score, seq}) =>
-      ({id, name, slot, color, y, v, alive, score, seq}))};
+    players: [...room.players.values()].map(({id, name, slot, avatar, color, y, v, alive, score, seq}) =>
+      ({id, name, slot, avatar, color, y, v, alive, score, seq}))};
 }
 function remove(room, id) {
   room.players.delete(id);
@@ -80,7 +87,7 @@ function handle(b) {
   if (b.action === 'ping') return [200, {pong: true}];
   if (b.action === 'create') {
     const room = {code: code(), players: new Map()};
-    const p = player(b.name, 0);
+    const p = player(b.name, 0, b.avatar);
     room.players.set(p.id, p); room.host = p.id; reset(room); rooms.set(room.code, room);
     return [200, snapshot(room, p)];
   }
@@ -90,7 +97,7 @@ function handle(b) {
     if (room.phase !== 'lobby') return [409, {error: 'Wait for the next lobby.'}];
     if (room.players.size >= 4) return [409, {error: 'Room is full.'}];
     const used = [...room.players.values()].map(p => p.slot);
-    const slot = COLORS.findIndex((_, i) => !used.includes(i)), p = player(b.name, slot);
+    const slot = DEFAULT_AVATARS.findIndex((_, i) => !used.includes(i)), p = player(b.name, slot, b.avatar);
     room.players.set(p.id, p); return [200, snapshot(room, p)];
   }
   const p = room.players.get(b.id);

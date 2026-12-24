@@ -1,21 +1,15 @@
-# Bird Duo low-latency browser update
+# Bird Duo Web Multiplayer
 
-This package updates the existing Bird Duo web service. It uses a live server update stream, immediate flap requests, local movement prediction and interpolation for other birds.
+Choose one of 12 avatars before creating or joining a room. The selection is saved on the device and shown to other players. The multiplayer server supports up to four pilots.
 
-## Update your Render deployment
+## Run locally
 
-1. Extract this ZIP.
-2. Open your existing BirdDuo GitHub repository.
-3. Choose Add file, then Upload files.
-4. Upload every file in this folder to the repository root. Include the new live_stream.js file and replace the existing files when prompted.
-5. Commit the changes to the main branch.
-6. Wait for Render to show a successful live deploy. If automatic deployment is off, use Manual Deploy in Render.
-7. Refresh Bird Duo on both phones and create a new room.
+Install Node.js 18 or newer, open a terminal in this folder and run `node server.js`. Open http://localhost:8080 in two browser tabs. Choose avatars, create a room in one tab, and join using the room code in the other.
 
-The game name and service URL stay the same. The server still uses `node server.js` as its start command. No extra packages are required.
+## Play over the internet
 
-## Local test
+Upload these files to the root of your GitHub repository. Connect the repository to a Render Web Service using the Node runtime, build command `npm install` and start command `node server.js`. After deployment, share the HTTPS service URL and room code with your friend. Existing services can redeploy automatically when the connected branch changes.
 
-Install Node.js 18 or newer, then run `node server.js` in this folder. Open http://localhost:8080 in two tabs. Run `npm test` for the room and stream checks.
+Run `npm test` to check room logic, the live stream and avatar selection. The room server keeps rooms in memory. Network delays may still affect timing.
 
-The on-screen ms indicator estimates round-trip time. If movement still feels delayed, note the value on each phone and whether it happens on Wi-Fi, mobile data or both. Internet delay and free-host wake-up time can still affect play.
+The character illustrations are unofficial fan art. Check the relevant rights before public or commercial distribution.
