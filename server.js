@@ -13,6 +13,9 @@ const AVATARS = {
 };
 const DEFAULT_AVATARS = ['goldfinch','bluejay','robin','owl'];
 const SPEED = 165, GRAVITY = 1050, FLAP = -345, FLOOR = 708, X = 125, R = 17;
+const PIPE_SPACING = 390, BODY_RADIUS = 26, MIN_X = 45, MAX_X = 300;
+const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
+const spawnY = slot => 243 + slot * 58;
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function code() {
   let s;
@@ -22,28 +25,62 @@ function code() {
 function player(name, slot, requestedAvatar) {
   const avatar = Object.hasOwn(AVATARS, requestedAvatar) ? requestedAvatar : DEFAULT_AVATARS[slot];
   return {id: randomUUID(), name: String(name || 'Pilot').trim().slice(0, 16) || 'Pilot',
-    slot, avatar, color: AVATARS[avatar], y: 330, v: 0, alive: true, score: 0, seq: 0, seen: Date.now()};
+    slot, avatar, color: AVATARS[avatar], x: X, y: spawnY(slot), vx: 0, v: 0, hit: 0,
+    alive: true, score: 0, seq: 0, seen: Date.now()};
 }
 function makePipe(x, first = false) {
-  return {x, center: first ? 350 : 255 + Math.random() * 210, passed: false};
+  return {x, center: first ? 350 : 255 + Math.random() * 210, passedBy: new Set()};
 }
 function reset(room) {
   room.phase = 'lobby'; room.pipes = []; room.distance = 0; room.winner = ''; room.countdown = 0;
-  for (const p of room.players.values()) { p.y = 330; p.v = 0; p.alive = true; p.score = 0; p.seq = 0; }
+  room.contacts = new Set();
+  for (const p of room.players.values()) {
+    p.x = X; p.y = spawnY(p.slot); p.vx = 0; p.v = 0; p.hit = 0; p.alive = true; p.score = 0; p.seq = 0;
+  }
 }
 function finish(room) {
   room.phase = 'finished';
   const alive = [...room.players.values()].filter(p => p.alive);
   room.winner = alive.length === 1 ? alive[0].id : '';
 }
-function intersects(y, x, top, height) {
-  const nx = Math.max(x, Math.min(x + 76, X)), ny = Math.max(top, Math.min(top + height, y));
-  return (X - nx) ** 2 + (y - ny) ** 2 < R * R;
+function intersects(px, y, x, top, height) {
+  const nx = clamp(px, x, x + 76), ny = clamp(y, top, top + height);
+  return (px - nx) ** 2 + (y - ny) ** 2 < R * R;
+}
+// Equal-mass contact resolution. A small horizontal component keeps a vertical
+// collision from leaving both pilots on the same line after the impact.
+function resolvePlayers(room) {
+  const players = [...room.players.values()].filter(p => p.alive);
+  const contacts = new Set(), resolved = new Set();
+  for (let pass = 0; pass < 16; pass++) {
+    for (let i = 0; i < players.length; i++) for (let j = i + 1; j < players.length; j++) {
+      const a = players[i], b = players[j], key = [a.slot, b.slot].sort().join(':');
+      const dx = b.x - a.x, dy = b.y - a.y, distance = Math.hypot(dx, dy);
+      if (distance >= BODY_RADIUS * 2) continue;
+      contacts.add(key);
+      let nx = distance > 0.001 ? dx / distance : (b.slot > a.slot ? 1 : -1);
+      let ny = distance > 0.001 ? dy / distance : 0;
+      if (Math.abs(nx) < 0.45) nx = (dx ? Math.sign(dx) : (b.slot > a.slot ? 1 : -1)) * 0.45;
+      const length = Math.hypot(nx, ny); nx /= length; ny /= length;
+      const correction = (BODY_RADIUS * 2 - distance + 0.8) / 2;
+      a.x = clamp(a.x - nx * correction, MIN_X, MAX_X); a.y -= ny * correction;
+      b.x = clamp(b.x + nx * correction, MIN_X, MAX_X); b.y += ny * correction;
+      if (!resolved.has(key)) {
+        resolved.add(key);
+        const relative = (b.vx - a.vx) * nx + (b.v - a.v) * ny;
+        const impulse = Math.max(0, -1.55 * relative / 2, room.contacts.has(key) ? 0 : 115);
+        a.vx = clamp(a.vx - nx * impulse, -320, 320); b.vx = clamp(b.vx + nx * impulse, -320, 320);
+        a.v = clamp(a.v - ny * impulse, -420, 520); b.v = clamp(b.v + ny * impulse, -420, 520);
+        if (!room.contacts.has(key)) { a.hit++; b.hit++; }
+      }
+    }
+  }
+  room.contacts = contacts;
 }
 function step(room, dt) {
   if (room.phase === 'countdown') {
     room.countdown -= dt;
-    if (room.countdown <= 0) { room.phase = 'running'; room.pipes = [makePipe(480, true), makePipe(738)]; }
+    if (room.countdown <= 0) { room.phase = 'running'; room.pipes = [makePipe(560, true), makePipe(560 + PIPE_SPACING)]; }
     return;
   }
   if (room.phase !== 'running') return;
@@ -52,21 +89,26 @@ function step(room, dt) {
   for (const p of room.players.values()) {
     if (!p.alive) continue;
     p.v = Math.min(520, p.v + GRAVITY * dt); p.y += p.v * dt;
+    p.vx = clamp(p.vx + ((X - p.x) * 12 - p.vx * 4.5) * dt, -320, 320);
+    p.x = clamp(p.x + p.vx * dt, MIN_X, MAX_X);
+  }
+  resolvePlayers(room);
+  for (const p of room.players.values()) {
+    if (!p.alive) continue;
     if (p.y < R || p.y + R >= FLOOR) { p.alive = false; continue; }
     for (const pipe of room.pipes) {
       const top = pipe.center - 95, bottom = pipe.center + 95;
-      if (intersects(p.y, pipe.x - 4, 0, top) || intersects(p.y, pipe.x - 4, bottom, FLOOR - bottom)) {
+      if (intersects(p.x, p.y, pipe.x - 4, 0, top) || intersects(p.x, p.y, pipe.x - 4, bottom, FLOOR - bottom)) {
         p.alive = false; break;
       }
     }
   }
   for (const pipe of room.pipes) {
-    if (!pipe.passed && pipe.x + 68 < X - R) {
-      pipe.passed = true;
-      for (const p of room.players.values()) if (p.alive) p.score++;
+    for (const p of room.players.values()) if (p.alive && !pipe.passedBy.has(p.id) && pipe.x + 68 < p.x - R) {
+      pipe.passedBy.add(p.id); p.score++;
     }
   }
-  if (room.pipes.at(-1).x < 252) room.pipes.push(makePipe(room.pipes.at(-1).x + 258));
+  if (room.pipes.at(-1).x < 252) room.pipes.push(makePipe(room.pipes.at(-1).x + PIPE_SPACING));
   room.pipes = room.pipes.filter(p => p.x > -80);
   if ([...room.players.values()].filter(p => p.alive).length <= 1) finish(room);
 }
@@ -74,8 +116,8 @@ function snapshot(room, p) {
   return {code: room.code, id: p.id, host: room.host === p.id, phase: room.phase,
     countdown: Math.max(0, room.countdown), distance: room.distance, winner: room.winner,
     pipes: room.pipes.map(({x, center}) => ({x, center})),
-    players: [...room.players.values()].map(({id, name, slot, avatar, color, y, v, alive, score, seq}) =>
-      ({id, name, slot, avatar, color, y, v, alive, score, seq}))};
+    players: [...room.players.values()].map(({id, name, slot, avatar, color, x, y, vx, v, hit, alive, score, seq}) =>
+      ({id, name, slot, avatar, color, x, y, vx, v, hit, alive, score, seq}))};
 }
 function remove(room, id) {
   room.players.delete(id);

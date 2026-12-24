@@ -1,0 +1,45 @@
+const assert = require('node:assert/strict');
+const {handle, step, rooms} = require('./server');
+const [, host] = handle({action:'create', name:'A'});
+const [, friend] = handle({action:'join', code:host.code, name:'B'});
+const [, third] = handle({action:'join', code:host.code, name:'C'});
+const room = rooms.get(host.code);
+const a = room.players.get(host.id), b = room.players.get(friend.id), c = room.players.get(third.id);
+handle({action:'start', code:host.code, id:host.id});
+assert(Math.abs(a.y-b.y) >= 52 && Math.abs(b.y-c.y) >= 52, 'Spawn positions must be separated');
+step(room, 3.1);
+assert.equal(room.pipes[1].x-room.pipes[0].x, 390);
+assert(room.pipes[0].x >= 560);
+room.pipes.forEach(p=>p.center=350);
+a.x=125; a.y=330; a.v=200; a.vx=0;
+b.x=125; b.y=375; b.v=-150; b.vx=0;
+c.x=250; c.y=350; c.v=0; c.vx=0;
+step(room, 1/60);
+assert(a.hit>0 && b.hit>0, 'Both players receive a collision');
+assert(a.vx<0 && b.vx>0, 'Both players are pushed sideways');
+assert(a.v<200 && b.v>-150, 'Vertical momentum is transferred');
+assert(Math.hypot(a.x-b.x,a.y-b.y)>=51.9, 'Bodies separate after impact');
+const [, snapshot] = handle({action:'sync',code:host.code,id:host.id});
+assert.equal(snapshot.players.find(p=>p.id===a.id).x,a.x);
+assert.equal(snapshot.players.find(p=>p.id===a.id).hit,a.hit);
+// Pipe collisions follow the pushed player's actual horizontal position.
+room.pipes[0].x=200; room.pipes[0].center=400;
+a.x=220; a.y=100; a.v=0; a.vx=0;
+b.x=80; b.y=350; b.v=0; b.vx=0;
+c.x=125; c.y=350; c.v=0; c.vx=0;
+step(room, 1/60);
+assert.equal(a.alive,false,'A pushed player can hit a pipe at their actual position');
+assert.equal(b.alive,true);
+// A crowded four-player contact resolves all pairs without stacking.
+rooms.delete(room.code);
+const [, group] = handle({action:'create',name:'Crowd'});
+for(let i=0;i<3;i++)handle({action:'join',code:group.code,name:'Friend '+i});
+const crowded=rooms.get(group.code);
+handle({action:'start',code:group.code,id:group.id});step(crowded,3.1);
+const bodies=[...crowded.players.values()];
+bodies.forEach((p,i)=>{p.x=125+i;p.y=330+i;p.v=0;p.vx=0;});
+step(crowded,1/60);
+for(let i=0;i<bodies.length;i++)for(let j=i+1;j<bodies.length;j++)
+  assert(Math.hypot(bodies[i].x-bodies[j].x,bodies[i].y-bodies[j].y)>=51.8,'Crowded bodies separate');
+rooms.delete(crowded.code);
+console.log('Multiplayer collision, knockback and pipe spacing checks passed.');
