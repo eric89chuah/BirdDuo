@@ -31,14 +31,14 @@ async function main() {
     await post('start', {code: a.code, id: a.id});
     const room = rooms.get(a.code);
     step(room, 3.1);
-    await post('sync', {code: a.code, id: a.id, seq: 1});
+    await post('input', {code: a.code, id: a.id, seq: 1, x: 1, y: 0});
     server.publishRooms();
     const update = await next();
     assert.equal(update.phase, 'running');
     assert.equal(update.players.find(p => p.id === a.id).seq, 1);
     assert.equal(update.id, a.id);
     assert.notEqual(a.id, b.id);
-    console.log('Live stream, shared state and flap acknowledgment checks passed.');
+    console.log('Live stream, shared state and input acknowledgment checks passed.');
   } finally {
     abort.abort();
     server.closeAllConnections?.();
