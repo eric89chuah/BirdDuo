@@ -13,6 +13,7 @@ const AVATARS = {
 };
 const DEFAULT_AVATARS = ['goldfinch','bluejay','robin','owl'];
 const SPEED = 165, MOVE_SPEED = 270, FLOOR = 708, X = 125, R = 17;
+const DASH_SPEED = 920, DASH_DURATION = 0.14, DASH_COOLDOWN = 1.5;
 const PIPE_SPACING = 390, BODY_RADIUS = 26, MIN_X = 26, MAX_X = 454;
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const spawnY = slot => 243 + slot * 58;
@@ -27,6 +28,7 @@ function player(name, slot, requestedAvatar) {
   return {id: randomUUID(), name: String(name || 'Pilot').trim().slice(0, 16) || 'Pilot',
     slot, avatar, color: AVATARS[avatar], x: X, y: spawnY(slot), vx: 0, v: 0, hit: 0,
     inputX: 0, inputY: 0, inputAt: 0, knockX: 0, knockY: 0,
+    dashSeq: 0, dashTime: 0, dashCooldown: 0, dashX: 0, dashY: 0, dashAccepted: false,
     alive: true, score: 0, seq: 0, seen: Date.now()};
 }
 function makePipe(x, first = false) {
@@ -38,6 +40,8 @@ function reset(room) {
   for (const p of room.players.values()) {
     p.x = X; p.y = spawnY(p.slot); p.vx = 0; p.v = 0; p.hit = 0; p.alive = true; p.score = 0; p.seq = 0;
     p.inputX = p.inputY = p.inputAt = p.knockX = p.knockY = 0;
+    p.dashSeq = p.dashTime = p.dashCooldown = p.dashX = p.dashY = 0;
+    p.dashAccepted = false;
   }
 }
 function finish(room) {
@@ -71,8 +75,8 @@ function resolvePlayers(room) {
         resolved.add(key);
         const relative = (b.vx - a.vx) * nx + (b.v - a.v) * ny;
         const impulse = Math.max(0, -1.55 * relative / 2, room.contacts.has(key) ? 0 : 115);
-        a.vx = clamp(a.vx - nx * impulse, -320, 320); b.vx = clamp(b.vx + nx * impulse, -320, 320);
-        a.v = clamp(a.v - ny * impulse, -420, 520); b.v = clamp(b.v + ny * impulse, -420, 520);
+        a.vx = clamp(a.vx - nx * impulse, -1200, 1200); b.vx = clamp(b.vx + nx * impulse, -1200, 1200);
+        a.v = clamp(a.v - ny * impulse, -1200, 1200); b.v = clamp(b.v + ny * impulse, -1200, 1200);
         if (!room.contacts.has(key)) { a.hit++; b.hit++; }
       }
     }
@@ -93,15 +97,22 @@ function step(room, dt) {
     if (Date.now() - p.inputAt > 700) p.inputX = p.inputY = 0;
     const decay = Math.exp(-5 * dt);
     p.knockX *= decay; p.knockY *= decay;
-    p.vx = p.inputX * MOVE_SPEED + p.knockX; p.v = p.inputY * MOVE_SPEED + p.knockY;
+    const portion = dt > 0 ? Math.min(1, p.dashTime / dt) : 0;
+    p.baseX = p.dashX * DASH_SPEED * portion + p.inputX * MOVE_SPEED * (1 - portion);
+    p.baseY = p.dashY * DASH_SPEED * portion + p.inputY * MOVE_SPEED * (1 - portion);
+    p.vx = p.baseX + p.knockX; p.v = p.baseY + p.knockY;
     p.x = clamp(p.x + p.vx * dt, MIN_X, MAX_X); p.y = clamp(p.y + p.v * dt, R, FLOOR - R);
   }
   resolvePlayers(room);
   for (const p of room.players.values()) {
     if (!p.alive) continue;
     p.x = clamp(p.x, MIN_X, MAX_X); p.y = clamp(p.y, R, FLOOR - R);
-    p.knockX = clamp(p.vx - p.inputX * MOVE_SPEED, -320, 320);
-    p.knockY = clamp(p.v - p.inputY * MOVE_SPEED, -320, 320);
+    p.knockX = clamp(p.vx - p.baseX, -320, 320);
+    p.knockY = clamp(p.v - p.baseY, -320, 320);
+    p.dashTime = Math.max(0, p.dashTime - dt);
+    p.dashCooldown = Math.max(0, p.dashCooldown - dt);
+    if (p.dashTime < 1e-9) p.dashTime = 0;
+    if (p.dashCooldown < 1e-9) p.dashCooldown = 0;
     for (const pipe of room.pipes) {
       const top = pipe.center - 95, bottom = pipe.center + 95;
       if (intersects(p.x, p.y, pipe.x - 4, 0, top) || intersects(p.x, p.y, pipe.x - 4, bottom, FLOOR - bottom)) {
@@ -122,8 +133,9 @@ function snapshot(room, p) {
   return {code: room.code, id: p.id, host: room.host === p.id, phase: room.phase,
     countdown: Math.max(0, room.countdown), distance: room.distance, winner: room.winner,
     pipes: room.pipes.map(({x, center}) => ({x, center})),
-    players: [...room.players.values()].map(({id, name, slot, avatar, color, x, y, vx, v, hit, alive, score, seq}) =>
-      ({id, name, slot, avatar, color, x, y, vx, v, hit, alive, score, seq}))};
+    players: [...room.players.values()].map(({id, name, slot, avatar, color, x, y, vx, v, hit, alive, score, seq,
+      dashSeq, dashTime, dashCooldown, dashAccepted, dashX, dashY}) =>
+      ({id, name, slot, avatar, color, x, y, vx, v, hit, alive, score, seq, dashSeq, dashTime, dashCooldown, dashAccepted, dashX, dashY}))};
 }
 function remove(room, id) {
   room.players.delete(id);
@@ -162,6 +174,17 @@ function handle(b) {
     const length = Math.hypot(x, y);
     if (length > 1) { x /= length; y /= length; }
     p.seq = b.seq; p.inputX = x; p.inputY = y; p.inputAt = Date.now();
+    if (Number.isSafeInteger(b.dashSeq) && b.dashSeq > p.dashSeq) {
+      p.dashSeq = b.dashSeq;
+      p.dashAccepted = false;
+      const dx = b.dashX, dy = b.dashY;
+      const magnitude = Number.isFinite(dx) && Number.isFinite(dy) ? Math.hypot(dx, dy) : 0;
+      if (p.dashCooldown <= 0 && magnitude >= 0.15) {
+        p.dashX = dx / magnitude; p.dashY = dy / magnitude;
+        p.dashTime = DASH_DURATION; p.dashCooldown = DASH_COOLDOWN;
+        p.dashAccepted = true;
+      }
+    }
   }
   return [200, snapshot(room, p)];
 }
