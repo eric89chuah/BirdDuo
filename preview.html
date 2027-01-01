@@ -92,19 +92,45 @@ function rememberDirection(d){const now=serverNow(),h=net.history,last=h.at(-1);
   while(h.length>2&&(h[1].at<now-2000||h.length>160))h.shift();}
 // Replay recent local steering from the authoritative position's timestamp.
 function localTarget(p,s,d){const age=stateAge(s),end=serverNow(),start=end-age*1000;
-  if(p.dashTime>0||s.serverTime-net.hitAt<150&&s.serverTime>=net.hitAt){
+  const knockScale=(1-Math.exp(-5*age))/5;
+  const knockX=(p.knockX||0)*knockScale,knockY=(p.knockY||0)*knockScale;
+  if(p.dashTime>0){
     const dashPart=Math.min(age,p.dashTime||0),rest=age-dashPart;
     const vx=p.dashTime>0?(p.dashX||0)*DASH_SPEED:(p.vx||0);
     const vy=p.dashTime>0?(p.dashY||0)*DASH_SPEED:(p.v||0);
-    return {x:bound(p.x+vx*(p.dashTime>0?dashPart:age)+d.x*MOVE_SPEED*rest*(p.dashTime>0?1:0),26,454),
-      y:bound(p.y+vy*(p.dashTime>0?dashPart:age)+d.y*MOVE_SPEED*rest*(p.dashTime>0?1:0),R,F-R)};
+    return {x:bound(p.x+vx*dashPart+d.x*MOVE_SPEED*rest+knockX,26,454),
+      y:bound(p.y+vy*dashPart+d.y*MOVE_SPEED*rest+knockY,R,F-R)};
   }
   let x=p.x,y=p.y,cursor=start,dir=d;
   for(const entry of net.history){if(entry.at<=start){dir=entry;continue;}if(entry.at>end)break;
     const dt=(entry.at-cursor)/1000;x=bound(x+dir.x*MOVE_SPEED*dt,26,454);y=bound(y+dir.y*MOVE_SPEED*dt,R,F-R);
     cursor=entry.at;dir=entry;}
   const dt=Math.max(0,(end-cursor)/1000);
-  return {x:bound(x+dir.x*MOVE_SPEED*dt,26,454),y:bound(y+dir.y*MOVE_SPEED*dt,R,F-R)};}
+  return {x:bound(x+dir.x*MOVE_SPEED*dt+knockX,26,454),y:bound(y+dir.y*MOVE_SPEED*dt+knockY,R,F-R)};}
+
+// Estimate a nearby opponent at the current time for immediate local contact.
+function contactPosition(p){const age=stateAge(net.snap),scale=(1-Math.exp(-5*age))/5;
+  return {x:bound(p.x+(p.vx||0)*age+(p.knockX||0)*(scale-age),26,454),
+    y:bound(p.y+(p.v||0)*age+(p.knockY||0)*(scale-age),R,F-R)};}
+function predictContact(p,vel,dt){
+  const decay=Math.exp(-5*dt);net.kx*=decay;net.ky*=decay;
+  net.x=bound(net.x+net.kx*dt,26,454);net.y=bound(net.y+net.ky*dt,R,F-R);
+  const next=new Set();
+  for(const other of net.snap.players){if(other.id===net.id||!other.alive)continue;
+    const pos=contactPosition(other);let dx=pos.x-net.x,dy=pos.y-net.y,dist=Math.hypot(dx,dy);
+    if(dist>=52){if(dist<=54&&net.contacts.has(other.id))next.add(other.id);continue;}
+    next.add(other.id);let nx=dist>.001?dx/dist:(other.slot>p.slot?1:-1),ny=dist>.001?dy/dist:0;
+    if(Math.abs(nx)<.45)nx=(dx?Math.sign(dx):(other.slot>p.slot?1:-1))*.45;
+    const length=Math.hypot(nx,ny);nx/=length;ny/=length;
+    const correction=(52-dist+.8)/2;
+    net.x=bound(net.x-nx*correction,26,454);net.y=bound(net.y-ny*correction,R,F-R);
+    const relative=((other.vx||0)-vel.x-net.kx)*nx+((other.v||0)-vel.y-net.ky)*ny;
+    const impulse=Math.max(0,-1.55*relative/2,net.contacts.has(other.id)?0:115);
+    net.kx=bound(net.kx-nx*impulse,-320,320);net.ky=bound(net.ky-ny*impulse,-320,320);
+    if(!net.contacts.has(other.id))net.contactAt=serverNow();
+  }
+  net.contacts=next;
+}
 try{best=Number(localStorage.getItem('birdDuoJoystickBest'))||0;sound=localStorage.getItem('skyPipSound')!=='off';}catch{}
 function save(){try{localStorage.setItem('birdDuoJoystickBest',best);localStorage.setItem('skyPipSound',sound?'on':'off');}catch{}}
 function tone(a,b,d){if(!sound)return;try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();
@@ -130,8 +156,9 @@ function update(dt){if(net){t+=dt;net.age=Math.min(.35,net.age+dt);
   if(net.snap.phase==='running'){const p=mine();if(p?.alive){const d=direction();rememberDirection(d);sendDirection(d);
     const vel=steeringVelocity(d,dt);
     net.x=bound(net.x+vel.x*dt,26,454);net.y=bound(net.y+vel.y*dt,R,F-R);
+      predictContact(p,vel,dt);
     const target=localTarget(p,net.snap,d),error=Math.hypot(target.x-net.x,target.y-net.y);
-    if(performance.now()>=dash.ignoreUntil){const k=error>90?1:1-Math.exp(-7*dt);
+      if(performance.now()>=dash.ignoreUntil && net.snap.serverTime >= net.contactAt-30){const k=error>90?1:1-Math.exp(-7*dt);
       if(error>1){net.x+=(target.x-net.x)*k;net.y+=(target.y-net.y)*k;}}net.v=vel.y;}
   y=net.y;v=net.v;score=p?.score||0;const age=stateAge(net.snap);travel=net.snap.distance+165*age;
 pipes=net.snap.pipes.map(p=>({x:p.x-165*age,center:p.center}));}
@@ -203,7 +230,7 @@ for(const s of sparks)ellipse(s.x,s.y,Math.max(1,s.life*12),Math.max(1,s.life*12
   if(dash.left>0&&state==='playing'&&!paused)drawDashTrail(net?.x??soloX,y,dash.dx,dash.dy);
 if(net&&net.snap.phase==='running'){const me=mine(),occupied=me?.alive?[{x:net.x,y}]:[];
   for(const p of net.snap.players){if(!p.alive||p.id===net.id)continue;
-    const pos=separateDisplay(remotePosition(p),occupied,p.slot),ry=pos.y,rx=pos.x;occupied.push(pos);
+    const pos=separateDisplay(nearRemotePosition(p),occupied,p.slot),ry=pos.y,rx=pos.x;occupied.push(pos);
       if(p.shield>0)drawShield(rx,ry);
     if(p.dashTime>0)drawDashTrail(rx,ry,p.dashX,p.dashY);
 bird(ry,rx,p.avatar,p.v);label(p.name,rx,ry-34,12,ink);}
@@ -253,14 +280,15 @@ function applyRoom(s){if(net.snap&&Number.isFinite(s.serverTime)&&s.serverTime<n
 const p=mine();
 net.received=performance.now();net.acked=p?.seq??0;
 if(s.phase==='running'){
-    if(previous!=='running'){resetDash();net.history=[];net.hitAt=-Infinity;net.y=p?.y??330;net.v=p?.v??0;net.x=p?.x??X;net.hit=p?.hit??0;}
-      else if(p&&(p.hit??0)!==net.hit){net.hit=p.hit;net.hitAt=s.serverTime;const age=stateAge(s);
-      net.x=bound(p.x+(p.vx||0)*age,26,454);net.y=bound(p.y+(p.v||0)*age,R,F-R);}
+      if(previous!=='running'){resetDash();net.history=[];net.contactAt=-Infinity;net.kx=net.ky=0;net.contacts=new Set();
+        net.y=p?.y??330;net.v=p?.v??0;net.x=p?.x??X;net.hit=p?.hit??0;}
+        else if(p&&(p.hit??0)!==net.hit){net.hit=p.hit;const decay=Math.exp(-5*stateAge(s));
+        net.kx=(p.knockX||0)*decay;net.ky=(p.knockY||0)*decay;}
   if(dash.pending&&p&&(p.dashSeq??0)>=dash.seq){dash.pending=false;
     if(!p.dashAccepted){dash.left=0;dash.ignoreUntil=0;}
     dash.cooldown=Math.max(0,(p.dashCooldown||0)-net.rtt/2);}
   if(p&&Number.isFinite(previousLives)&&p.lives<previousLives){dash.left=0;dash.ignoreUntil=0;
-    net.x=p.x;net.y=p.y;net.lifeFlashUntil=performance.now()+1000;}
+      net.x=p.x;net.y=p.y;net.kx=net.ky=0;net.contacts.clear();net.contactAt=-Infinity;net.lifeFlashUntil=performance.now()+1000;}
   const stamp=Number.isFinite(s.serverTime)?s.serverTime:serverNow(),transit=serverNow()-stamp;
   if(Number.isFinite(net.lastTransit))net.jitter=net.jitter*.9+Math.min(100,Math.abs(transit-net.lastTransit))*.1;
   net.transit=net.transit===null?Math.max(0,transit):net.transit*.9+Math.max(0,transit)*.1;
@@ -292,7 +320,7 @@ const name=el('pilot').value.trim()||'Pilot',code=el('joinCode').value.trim().to
 if(action==='join'&&!code){el('multiMsg').textContent='Enter a room code first.';return;}
 el('createRoom').disabled=el('joinRoom').disabled=true;
 try{const started=performance.now(),s=await api(action,{name,code,avatar:selectedAvatar});
-  net={id:s.id,seq:0,acked:0,age:0,y:330,v:0,rtt:Math.min(2,(performance.now()-started)/1000),samples:[],history:[],jitter:0,transit:null,bufferMs:95,snap:null};
+    net={id:s.id,seq:0,acked:0,age:0,y:330,v:0,kx:0,ky:0,contacts:new Set(),contactAt:-Infinity,rtt:Math.min(2,(performance.now()-started)/1000),samples:[],history:[],jitter:0,transit:null,bufferMs:95,snap:null};
 applyRoom(s);openStream(net);}
 catch(e){el('multiMsg').textContent=e.message||'Could not connect.';}
 finally{el('createRoom').disabled=el('joinRoom').disabled=false;}}
@@ -323,6 +351,12 @@ const pa=a.players.find(x=>x.id===p.id)||p;
     if(!b||b.at===a.at){const dt=Math.max(0,Math.min(.08,(at-a.at)/1000));return {x:(pa.x??X)+(pa.vx||0)*dt,y:pa.y+(pa.v||0)*dt};}
 const pb=b.players.find(x=>x.id===p.id)||pa,k=Math.max(0,Math.min(1,(at-a.at)/(b.at-a.at)));
   return {x:(pa.x??X)+((pb.x??X)-(pa.x??X))*k,y:pa.y+(pb.y-pa.y)*k};
+}
+function nearRemotePosition(p){
+  const buffered=remotePosition(p),current=contactPosition(p);
+  const distance=Math.hypot(current.x-net.x,current.y-net.y);
+  const weight=bound((160-distance)/60,0,1);
+  return {x:buffered.x+(current.x-buffered.x)*weight,y:buffered.y+(current.y-buffered.y)*weight};
 }
 async function sendRoom(action){
 const current=net;if(!current)return;

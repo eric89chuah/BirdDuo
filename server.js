@@ -73,7 +73,11 @@ function resolvePlayers(room) {
     for (let i = 0; i < players.length; i++) for (let j = i + 1; j < players.length; j++) {
       const a = players[i], b = players[j], key = [a.slot, b.slot].sort().join(':');
       const dx = b.x - a.x, dy = b.y - a.y, distance = Math.hypot(dx, dy);
-      if (distance >= BODY_RADIUS * 2) continue;
+      if (distance >= BODY_RADIUS * 2) {
+        // Keep a resting pair in contact until it has genuinely separated.
+        if (distance <= BODY_RADIUS * 2 + 2 && room.contacts.has(key)) contacts.add(key);
+        continue;
+      }
       contacts.add(key);
       let nx = distance > 0.001 ? dx / distance : (b.slot > a.slot ? 1 : -1);
       let ny = distance > 0.001 ? dy / distance : 0;
@@ -146,9 +150,9 @@ function snapshot(room, p) {
   return {code: room.code, id: p.id, host: room.host === p.id, phase: room.phase, serverTime: Date.now(),
     countdown: Math.max(0, room.countdown), distance: room.distance, winner: room.winner,
     pipes: room.pipes.map(({x, center}) => ({x, center})),
-    players: [...room.players.values()].map(({id, name, slot, avatar, color, x, y, vx, v, hit, alive, score, seq,
+    players: [...room.players.values()].map(({id, name, slot, avatar, color, x, y, vx, v, knockX, knockY, hit, alive, score, seq,
       dashSeq, dashTime, dashCooldown, dashAccepted, dashX, dashY, lives, shield}) =>
-      ({id, name, slot, avatar, color, x, y, vx, v, hit, alive, score, seq, dashSeq, dashTime, dashCooldown, dashAccepted, dashX, dashY, lives, shield}))};
+      ({id, name, slot, avatar, color, x, y, vx, v, knockX, knockY, hit, alive, score, seq, dashSeq, dashTime, dashCooldown, dashAccepted, dashX, dashY, lives, shield}))};
 }
 function remove(room, id) {
   room.players.delete(id);
