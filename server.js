@@ -94,7 +94,7 @@ function step(room, dt) {
   for (const pipe of room.pipes) pipe.x -= SPEED * dt;
   for (const p of room.players.values()) {
     if (!p.alive) continue;
-    if (Date.now() - p.inputAt > 700) p.inputX = p.inputY = 0;
+    if (Date.now() - p.inputAt > 1200) p.inputX = p.inputY = 0;
     const decay = Math.exp(-5 * dt);
     p.knockX *= decay; p.knockY *= decay;
     const portion = dt > 0 ? Math.min(1, p.dashTime / dt) : 0;
@@ -130,7 +130,7 @@ function step(room, dt) {
   if ([...room.players.values()].filter(p => p.alive).length <= 1) finish(room);
 }
 function snapshot(room, p) {
-  return {code: room.code, id: p.id, host: room.host === p.id, phase: room.phase,
+  return {code: room.code, id: p.id, host: room.host === p.id, phase: room.phase, serverTime: Date.now(),
     countdown: Math.max(0, room.countdown), distance: room.distance, winner: room.winner,
     pipes: room.pipes.map(({x, center}) => ({x, center})),
     players: [...room.players.values()].map(({id, name, slot, avatar, color, x, y, vx, v, hit, alive, score, seq,
@@ -143,8 +143,8 @@ function remove(room, id) {
   if (room.host === id) room.host = room.players.keys().next().value;
   if ((room.phase === 'running' || room.phase === 'countdown') && room.players.size < 2) finish(room);
 }
-function handle(b) {
-  if (b.action === 'ping') return [200, {pong: true}];
+function handle(b, lightweight = false) {
+  if (b.action === 'ping') return [200, {pong: true, serverTime: Date.now()}];
   if (b.action === 'create') {
     const room = {code: code(), players: new Map()};
     const p = player(b.name, 0, b.avatar);
@@ -186,6 +186,7 @@ function handle(b) {
       }
     }
   }
+  if (lightweight && b.action === 'input') return [200, {ok: true, seq: p.seq, serverTime: Date.now()}];
   return [200, snapshot(room, p)];
 }
 function createServer() {
@@ -208,7 +209,8 @@ function createServer() {
       try {
         const b = JSON.parse(body);
         if (!b || typeof b !== 'object') throw new Error();
-        const [status, data] = handle(b); res.writeHead(status); res.end(JSON.stringify(data));
+        const [status, data] = handle(b, true);
+        res.writeHead(status); res.end(JSON.stringify(data));
       } catch { res.writeHead(400); res.end(JSON.stringify({error: 'Invalid request.'})); }
     });
   });

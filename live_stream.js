@@ -5,11 +5,13 @@ function createStreams(rooms, snapshot) {
     if (client.res.destroyed || client.res.writableEnded) { clients.delete(client); return; }
     if (client.res.writableLength > 65536) { client.res.end(); clients.delete(client); return; }
     if (client.res.writableNeedDrain) return;
-    const json = JSON.stringify(snapshot(room, player)).replace(/[\u007f-\uffff]/g,
+    const state = snapshot(room, player);
+    const json = JSON.stringify(state).replace(/[\u007f-\uffff]/g,
       c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
     const now = Date.now();
-    if (json === client.lastPayload && now - client.lastSent < 3000) return;
-    client.lastPayload = json;
+    const signature = room.phase === 'running' || room.phase === 'countdown' ? json : JSON.stringify({...state, serverTime: 0});
+    if (signature === client.lastPayload && now - client.lastSent < 3000) return;
+    client.lastPayload = signature;
     client.lastSent = now;
     client.res.write('data: ' + json + '\n\n');
   }
@@ -28,6 +30,7 @@ function createStreams(rooms, snapshot) {
     res.on('close', () => clients.delete(client));
     res.on('error', () => clients.delete(client));
     player.seen = Date.now();
+    res.socket?.setNoDelay(true);
     send(client, room, player);
   }
   function publish() {

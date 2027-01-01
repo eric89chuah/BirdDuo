@@ -31,7 +31,11 @@ async function main() {
     await post('start', {code: a.code, id: a.id});
     const room = rooms.get(a.code);
     step(room, 3.1);
-    await post('input', {code: a.code, id: a.id, seq: 1, x: 1, y: 0});
+    const ack = await post('input', {code: a.code, id: a.id, seq: 1, x: 1, y: 0});
+    assert.equal(ack.seq, 1);
+    assert.equal(ack.ok, true);
+    assert(Number.isFinite(ack.serverTime));
+    assert.equal(ack.players, undefined, 'Input acknowledgements stay small');
     server.publishRooms();
     const update = await next();
     assert.equal(update.phase, 'running');

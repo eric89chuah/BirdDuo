@@ -21,7 +21,7 @@ const oldSeq=p.seq;input(-1,0,oldSeq-1);
 assert(p.inputX>0,'Older packets cannot override newer input');
 input(0,0);const x=p.x,y=p.y;step(room,0.1);
 assert.equal(p.x,x);assert.equal(p.y,y,'Release stops movement');
-input(1,0);p.inputAt=Date.now()-1000;step(room,0.1);
+input(1,0);p.inputAt=Date.now()-2000;step(room,0.1);
 assert.equal(p.x,x,'Disconnected controls expire');
 p.x=453;p.y=300;input(1,0);step(room,0.1);assert.equal(p.x,454);
 rooms.delete(room.code);
