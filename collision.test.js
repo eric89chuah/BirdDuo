@@ -8,8 +8,8 @@ const a = room.players.get(host.id), b = room.players.get(friend.id), c = room.p
 handle({action:'start', code:host.code, id:host.id});
 assert(Math.abs(a.y-b.y) >= 52 && Math.abs(b.y-c.y) >= 52, 'Spawn positions must be separated');
 step(room, 3.1);
-assert.equal(room.pipes[1].x-room.pipes[0].x, 390);
-assert(room.pipes[0].x >= 560);
+assert.equal(room.pipes[1].x-room.pipes[0].x, 480);
+assert(room.pipes[0].x >= 650);
 room.pipes.forEach(p=>p.center=350);
 a.x=125; a.y=330; a.inputY=0.8; a.inputAt=Date.now();
 b.x=125; b.y=375; b.inputY=-0.6; b.inputAt=Date.now();
@@ -24,7 +24,7 @@ assert.equal(snapshot.players.find(p=>p.id===a.id).x,a.x);
 assert.equal(snapshot.players.find(p=>p.id===a.id).hit,a.hit);
 // Pipe collisions follow the pushed player's actual horizontal position.
 room.pipes[0].x=200; room.pipes[0].center=400;
-a.x=220; a.y=100; a.v=0; a.vx=0;
+a.x=220; a.y=100; a.v=0; a.vx=0; a.lives=1;
 b.x=80; b.y=350; b.v=0; b.vx=0;
 c.x=125; c.y=350; c.v=0; c.vx=0;
 step(room, 1/60);

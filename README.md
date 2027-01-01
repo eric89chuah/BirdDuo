@@ -1,15 +1,13 @@
-# Bird Duo 1.7.1 Multiplayer Smoothness Update
+# Bird Duo Multiplayer Lives
 
-The game keeps 360° joystick steering, dash, player collisions and all 12 avatars.
+Version 1.8.0 widens multiplayer pipes and gives each pilot three lives. The first pipe starts farther away, pipes are spaced 480 game units apart, and openings are 230 units high.
 
-The server now timestamps live updates and sends small movement acknowledgements. The browser coalesces movement requests, predicts local steering and adapts remote interpolation to network delay. A connection warning appears when updates are delayed.
+A pipe hit costs one life. The pilot returns to the opening with 1.25 seconds of protection. A hit pipe cannot cost another life or award a point. Player collisions still cause knockback. Solo play is unchanged.
 
 ## Update Render
 
-Upload all files in this folder to the root of your existing GitHub BirdDuo repository and commit. Render can redeploy automatically from the connected branch. Use build command `npm install` and start command `node server.js`. After deployment, refresh the game on both phones and create a new room.
+Upload all files in this folder to the root of your existing GitHub BirdDuo repository and commit. Render can redeploy automatically from the connected branch. Use build command `npm install` and start command `node server.js`. Refresh the hosted page on every phone and create a new room.
 
-## Local checks
+Run `npm test` with Node.js 18 or newer for room logic, lives, collisions, joystick, dash and delayed-network checks. Run `node server.js` and open http://localhost:8080 for local play.
 
-Install Node.js 18 or newer. Run `npm test` to check room logic, live updates, avatars, collisions, joystick, dash and simulated delayed networking. Run `node server.js` and open http://localhost:8080 to play locally.
-
-Network latency and Render cold starts can still affect play. The character illustrations are unofficial fan art.
+Character illustrations are unofficial fan art.

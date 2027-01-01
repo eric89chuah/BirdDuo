@@ -22,7 +22,7 @@ p.dashCooldown=0;input(2,0,-1);assert.equal(p.dashTime,0,'Rejected requests cann
 input(3,1,1);assert.equal(p.dashAccepted,true);
 assert(Math.abs(Math.hypot(p.dashX,p.dashY)-1)<1e-9,'Diagonal dash is normalized');
 // A dash still collides with pipes.
-p.x=120;p.y=100;room.pipes[0].x=150;room.pipes[0].center=350;
+p.x=120;p.y=100;p.lives=1;room.pipes[0].x=150;room.pipes[0].center=350;
 for(let i=0;i<8&&p.alive;i++)step(room,1/60);
 assert.equal(p.alive,false);
 rooms.delete(room.code);

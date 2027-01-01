@@ -14,7 +14,8 @@ const AVATARS = {
 const DEFAULT_AVATARS = ['goldfinch','bluejay','robin','owl'];
 const SPEED = 165, MOVE_SPEED = 270, FLOOR = 708, X = 125, R = 17;
 const DASH_SPEED = 920, DASH_DURATION = 0.14, DASH_COOLDOWN = 1.5;
-const PIPE_SPACING = 390, BODY_RADIUS = 26, MIN_X = 26, MAX_X = 454;
+const PIPE_SPACING = 480, PIPE_GAP = 230, START_PIPE = 650;
+const START_LIVES = 3, RESPAWN_SHIELD = 1.25, BODY_RADIUS = 26, MIN_X = 26, MAX_X = 454;
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const spawnY = slot => 243 + slot * 58;
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -29,10 +30,10 @@ function player(name, slot, requestedAvatar) {
     slot, avatar, color: AVATARS[avatar], x: X, y: spawnY(slot), vx: 0, v: 0, hit: 0,
     inputX: 0, inputY: 0, inputAt: 0, knockX: 0, knockY: 0,
     dashSeq: 0, dashTime: 0, dashCooldown: 0, dashX: 0, dashY: 0, dashAccepted: false,
-    alive: true, score: 0, seq: 0, seen: Date.now()};
+    lives: START_LIVES, shield: 0, alive: true, score: 0, seq: 0, seen: Date.now()};
 }
 function makePipe(x, first = false) {
-  return {x, center: first ? 350 : 255 + Math.random() * 210, passedBy: new Set()};
+  return {x, center: first ? 350 : 255 + Math.random() * 210, passedBy: new Set(), hitBy: new Set()};
 }
 function reset(room) {
   room.phase = 'lobby'; room.pipes = []; room.distance = 0; room.winner = ''; room.countdown = 0;
@@ -42,6 +43,7 @@ function reset(room) {
     p.inputX = p.inputY = p.inputAt = p.knockX = p.knockY = 0;
     p.dashSeq = p.dashTime = p.dashCooldown = p.dashX = p.dashY = 0;
     p.dashAccepted = false;
+    p.lives = START_LIVES; p.shield = 0;
   }
 }
 function finish(room) {
@@ -52,6 +54,15 @@ function finish(room) {
 function intersects(px, y, x, top, height) {
   const nx = clamp(px, x, x + 76), ny = clamp(y, top, top + height);
   return (px - nx) ** 2 + (y - ny) ** 2 < R * R;
+}
+function loseLife(p, pipe) {
+  pipe.hitBy.add(p.id);
+  p.lives--; p.hit++;
+  if (p.lives <= 0) { p.alive = false; return; }
+  // Return to the opening with enough space to steer again.
+  p.x = clamp(pipe.x - 45, MIN_X, X); p.y = pipe.center;
+  p.vx = p.v = p.knockX = p.knockY = p.dashTime = 0;
+  p.shield = RESPAWN_SHIELD;
 }
 // Equal-mass contact resolution. A small horizontal component keeps a vertical
 // collision from leaving both pilots on the same line after the impact.
@@ -86,7 +97,7 @@ function resolvePlayers(room) {
 function step(room, dt) {
   if (room.phase === 'countdown') {
     room.countdown -= dt;
-    if (room.countdown <= 0) { room.phase = 'running'; room.pipes = [makePipe(560, true), makePipe(560 + PIPE_SPACING)]; }
+    if (room.countdown <= 0) { room.phase = 'running'; room.pipes = [makePipe(START_PIPE, true), makePipe(START_PIPE + PIPE_SPACING)]; }
     return;
   }
   if (room.phase !== 'running') return;
@@ -94,6 +105,7 @@ function step(room, dt) {
   for (const pipe of room.pipes) pipe.x -= SPEED * dt;
   for (const p of room.players.values()) {
     if (!p.alive) continue;
+    p.shield = Math.max(0, p.shield - dt);
     if (Date.now() - p.inputAt > 1200) p.inputX = p.inputY = 0;
     const decay = Math.exp(-5 * dt);
     p.knockX *= decay; p.knockY *= decay;
@@ -114,15 +126,16 @@ function step(room, dt) {
     if (p.dashTime < 1e-9) p.dashTime = 0;
     if (p.dashCooldown < 1e-9) p.dashCooldown = 0;
     for (const pipe of room.pipes) {
-      const top = pipe.center - 95, bottom = pipe.center + 95;
+      if (p.shield > 0 || pipe.hitBy.has(p.id)) continue;
+      const top = pipe.center - PIPE_GAP / 2, bottom = pipe.center + PIPE_GAP / 2;
       if (intersects(p.x, p.y, pipe.x - 4, 0, top) || intersects(p.x, p.y, pipe.x - 4, bottom, FLOOR - bottom)) {
-        p.alive = false; break;
+        loseLife(p, pipe); break;
       }
     }
   }
   for (const pipe of room.pipes) {
     for (const p of room.players.values()) if (p.alive && !pipe.passedBy.has(p.id) && pipe.x + 68 < p.x - R) {
-      pipe.passedBy.add(p.id); p.score++;
+      pipe.passedBy.add(p.id); if (!pipe.hitBy.has(p.id)) p.score++;
     }
   }
   if (room.pipes.at(-1).x < 252) room.pipes.push(makePipe(room.pipes.at(-1).x + PIPE_SPACING));
@@ -134,8 +147,8 @@ function snapshot(room, p) {
     countdown: Math.max(0, room.countdown), distance: room.distance, winner: room.winner,
     pipes: room.pipes.map(({x, center}) => ({x, center})),
     players: [...room.players.values()].map(({id, name, slot, avatar, color, x, y, vx, v, hit, alive, score, seq,
-      dashSeq, dashTime, dashCooldown, dashAccepted, dashX, dashY}) =>
-      ({id, name, slot, avatar, color, x, y, vx, v, hit, alive, score, seq, dashSeq, dashTime, dashCooldown, dashAccepted, dashX, dashY}))};
+      dashSeq, dashTime, dashCooldown, dashAccepted, dashX, dashY, lives, shield}) =>
+      ({id, name, slot, avatar, color, x, y, vx, v, hit, alive, score, seq, dashSeq, dashTime, dashCooldown, dashAccepted, dashX, dashY, lives, shield}))};
 }
 function remove(room, id) {
   room.players.delete(id);

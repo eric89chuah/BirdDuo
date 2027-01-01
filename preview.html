@@ -33,7 +33,7 @@ dialog .avatar-choice[aria-pressed="true"]{border-color:#57e0ac;background:#244e
 <div class="hint">High scores are saved on this device.</div></section>
 <div class="frame"><canvas id="game" width="480" height="800" tabindex="0" aria-label="Bird Duo game. Drag to move in any direction, or use WASD or arrow keys."></canvas></div>
 </main>
-<dialog id="lobby"><h2>Flight lobby</h2><p>Fly through the same pipes with up to four pilots.</p>
+<dialog id="lobby"><h2>Flight lobby</h2><p>Fly with up to four pilots. Each pilot has three lives.</p>
 <div id="roomForm"><label for="pilot">Pilot name</label><input id="pilot" maxlength="16" value="Pilot">
 <label id="avatarLabel">Choose your avatar</label><div id="avatarPicker" class="avatar-grid" role="group" aria-labelledby="avatarLabel"></div>
 <label for="joinCode">Friend's room code</label><input id="joinCode" maxlength="5" placeholder="5-character code" style="text-transform:uppercase">
@@ -115,7 +115,7 @@ function start(){state='playing';paused=false;score=0;y=330;soloX=X;v=0;travel=0
 function activate(){if(net)return;if(paused){paused=false;}else if(state==='ready'||(state==='over'&&dead>.65))start();updateButtons();}
 function finish(){if(state!=='playing')return;state='over';dead=0;v=0;dash.left=0;tone(230,75,.25);if(score>best){best=score;save();}updateButtons();}
 function updateButtons(){document.getElementById('sound').textContent='Sound '+(sound?'on':'off');document.getElementById('pause').textContent=paused?'Resume':'Pause';document.getElementById('pause').disabled=state!=='playing'||!!net;document.getElementById('soloAvatar').disabled=!!net;}
-function gap(){return net?190:Math.max(156,190-score*1.4);}
+function gap(){return net?230:Math.max(156,190-score*1.4);}
 function hit(rx,ry,rw,rh){const nx=bound(soloX,rx,rx+rw),ny=bound(y,ry,ry+rh);return (soloX-nx)**2+(y-ny)**2<R*R;}
 function sendDirection(d,force=false){if(!net||net.snap?.phase!=='running'||!mine()?.alive)return;
   const current=net,x=Math.round(d.x*1000)/1000,y=Math.round(d.y*1000)/1000,key=x+','+y+','+dash.seq,now=performance.now();
@@ -181,7 +181,11 @@ label(title,240,yy+37,28,cream);label(sub,240,yy+65,15,'#b8dce0', 'center',500);
 round(92,yy+83,296,55,15,'#32ad83');round(92,yy+80,296,53,15,mint);label(button,240,yy+115,21,ink);}
 function hud(){round(16,20,136,48,14,'#24465a');label('BEST',28,37,12,'#9dd5d9','left');label(best,28,59,21,cream,'left');
 round(360,20,48,48,14,'#24465a');label(sound?'♫':'×',384,52,25,cream);
-if(state==='playing'){round(416,20,48,48,14,'#24465a');if(net)label('×',440,53,28,cream);else if(paused)label('▶',440,52,20,cream);else{round(432,34,5,20,2,cream);round(443,34,5,20,2,cream);}label(score,240,56,40,ink);}}
+  if(state==='playing'){round(416,20,48,48,14,'#24465a');if(net)label('×',440,53,28,cream);else if(paused)label('▶',440,52,20,cream);else{round(432,34,5,20,2,cream);round(443,34,5,20,2,cream);}label(score,240,56,40,ink);
+    if(net?.snap?.phase==='running'){const lives=mine()?.lives??3;round(16,77,126,30,10,'#24465a');
+      label('LIVES '+lives+'/3',79,98,15,cream);}}}
+function drawShield(x,y){g.save();g.strokeStyle='#a4ffd6cc';g.lineWidth=3;g.beginPath();
+  g.arc(x,y,34+Math.sin(t*10)*2,0,Math.PI*2);g.stroke();g.restore();}
 function drawStick(){const cx=stick?.cx??82,cy=stick?.cy??618,dx=stick?.dx??0,dy=stick?.dy??0;
   ellipse(cx,cy,52,52,'#19334a66');ellipse(cx,cy,48,48,'#24465a55');
   ellipse(cx,cy,3,3,'#fff4d9aa');ellipse(cx+dx*36,cy+dy*36,17,17,'#57e0accc');
@@ -199,14 +203,17 @@ for(const s of sparks)ellipse(s.x,s.y,Math.max(1,s.life*12),Math.max(1,s.life*12
   if(dash.left>0&&state==='playing'&&!paused)drawDashTrail(net?.x??soloX,y,dash.dx,dash.dy);
 if(net&&net.snap.phase==='running'){const me=mine(),occupied=me?.alive?[{x:net.x,y}]:[];
   for(const p of net.snap.players){if(!p.alive||p.id===net.id)continue;
-  const pos=separateDisplay(remotePosition(p),occupied,p.slot),ry=pos.y,rx=pos.x;occupied.push(pos);
+    const pos=separateDisplay(remotePosition(p),occupied,p.slot),ry=pos.y,rx=pos.x;occupied.push(pos);
+      if(p.shield>0)drawShield(rx,ry);
     if(p.dashTime>0)drawDashTrail(rx,ry,p.dashX,p.dashY);
 bird(ry,rx,p.avatar,p.v);label(p.name,rx,ry-34,12,ink);}
-  if(me?.alive)bird(y,net.x,me.avatar,v);}
+    if(me?.alive){if(me.shield>0)drawShield(net.x,y);bird(y,net.x,me.avatar,v);}}
   else if(net?.snap.phase==='countdown'){for(const p of net.snap.players)if(p.alive)bird(p.y,p.x,p.avatar,p.v);}
   else if(!net)bird();
 ground();hud();if(net?.snap.phase==='running'){round(394,663,70,32,10,'#24465a');label(Math.round(net.rtt*1000)+' ms',429,685,14,cream);}
-  if(net?.snap.phase==='running'&&serverNow()-net.snap.serverTime>500){
+    if(net?.lifeFlashUntil>performance.now()){round(140,112,200,30,10,'#743d36dd');
+      label('Life lost · '+(mine()?.lives??0)+' left',240,133,15,cream);}
+    if(net?.snap.phase==='running'&&serverNow()-net.snap.serverTime>500){
     round(145,77,190,30,10,'#743d36dd');label('Connection delayed',240,98,14,cream);}
 if(net?.snap.phase==='countdown'){panel('Get ready','Shared flight starts shortly.',String(Math.ceil(net.snap.countdown)),273);}
 else if(net?.snap.phase==='running'&&!mine()?.alive){panel('Flight over','Watching your friends fly.','SPECTATING',273);}
@@ -234,13 +241,14 @@ for(const a of avatarCatalog){
       for(const choice of avatarChoices)choice.button.setAttribute('aria-pressed',String(choice.id===selectedAvatar));};
   grid.append(button);
 }}
-function mine(){return net?.snap.players.find(p=>p.id===net.id);}
+  function mine(){return net?.snap?.players.find(p=>p.id===net.id);}
 function lobby(show=true){el('roomForm').hidden=!!net;el('roomInfo').hidden=!net;
 el('closeLobby').textContent=net?'Back to game':'Close';
 el('closeLobby').hidden=!!net&&['lobby','finished'].includes(net.snap?.phase);
 if(show&&!dialog.open)dialog.showModal();}
 function applyRoom(s){if(net.snap&&Number.isFinite(s.serverTime)&&s.serverTime<net.snap.serverTime)return;
   if(clockOffset===null&&Number.isFinite(s.serverTime))clockOffset=s.serverTime-clockStamp();
+  const previousLives=mine()?.lives;
   const previous=net.snap?.phase;net.snap=s;net.age=0;net.host=s.host;
 const p=mine();
 net.received=performance.now();net.acked=p?.seq??0;
@@ -251,6 +259,8 @@ if(s.phase==='running'){
   if(dash.pending&&p&&(p.dashSeq??0)>=dash.seq){dash.pending=false;
     if(!p.dashAccepted){dash.left=0;dash.ignoreUntil=0;}
     dash.cooldown=Math.max(0,(p.dashCooldown||0)-net.rtt/2);}
+  if(p&&Number.isFinite(previousLives)&&p.lives<previousLives){dash.left=0;dash.ignoreUntil=0;
+    net.x=p.x;net.y=p.y;net.lifeFlashUntil=performance.now()+1000;}
   const stamp=Number.isFinite(s.serverTime)?s.serverTime:serverNow(),transit=serverNow()-stamp;
   if(Number.isFinite(net.lastTransit))net.jitter=net.jitter*.9+Math.min(100,Math.abs(transit-net.lastTransit))*.1;
   net.transit=net.transit===null?Math.max(0,transit):net.transit*.9+Math.max(0,transit)*.1;

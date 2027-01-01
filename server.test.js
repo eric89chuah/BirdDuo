@@ -30,6 +30,7 @@ async function main() {
     room.players.get(a.id).y = 350;
     room.players.get(b.id).x = 125;
     room.players.get(b.id).y = 100;
+    room.players.get(b.id).lives = 1;
     step(room, 0.02);
     assert.equal(room.phase, 'finished');
     assert.equal(room.winner, a.id);
